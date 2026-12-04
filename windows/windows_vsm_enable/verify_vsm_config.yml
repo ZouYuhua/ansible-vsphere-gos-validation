@@ -1,0 +1,27 @@
+# Copyright 2026 VMware, Inc.
+# SPDX-License-Identifier: BSD-2-Clause
+---
+- name: "Get ULM, VSM, nested virtualization and virtual IOMMU configuration"
+  include_tasks: ../../common/vm_get_config.yml
+  vars:
+    property_list:
+      - 'config.extraConfig'
+      - 'config.nestedHVEnabled'
+      - 'config.flags.vvtdEnabled'
+
+- name: "Read VM extra configuration"
+  ansible.builtin.set_fact:
+    windows_vsm_extra_config: "{{ vm_config.config.extraConfig | default([]) | items2dict }}"
+
+- name: "Check ULM and VSM are enabled and existing VHV and virtual IOMMU settings are disabled"
+  ansible.builtin.assert:
+    that:
+      - windows_vsm_extra_config['monitor.ulm'] | default('') == 'TRUE'
+      - windows_vsm_extra_config['vsm.enable'] | default('') == 'TRUE'
+      - >-
+        not windows_vsm_vhv_present or
+        (vm_config.config.nestedHVEnabled is defined and not (vm_config.config.nestedHVEnabled | bool))
+      - >-
+        not windows_vsm_vvtd_present or
+        (vm_config.config.flags.vvtdEnabled is defined and not (vm_config.config.flags.vvtdEnabled | bool))
+    fail_msg: "The VM does not have the expected ULM/VSM, VHV or virtual IOMMU configuration."
