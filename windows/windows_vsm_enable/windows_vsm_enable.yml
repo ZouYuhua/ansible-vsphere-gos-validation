@@ -1,0 +1,133 @@
+# Copyright 2026 VMware, Inc.
+# SPDX-License-Identifier: BSD-2-Clause
+---
+# Enable the ULM/VSM VM configuration and make it the new testing baseline.
+# Preserve an existing base snapshot as <base_snapshot_name>NoVSM.
+- name: windows_vsm_enable
+  hosts: localhost
+  gather_facts: false
+  vars:
+    windows_vsm_backup_snapshot_name: "{{ base_snapshot_name }}NoVSM"
+  tasks:
+    - name: "Test case block"
+      block:
+        - name: "Initialize snapshot precheck and failure snapshot policy"
+          ansible.builtin.set_fact:
+            windows_vsm_snapshot_names_checked: false
+            windows_vsm_take_fail_snapshot: "{{ take_fail_snapshot | default(true) | bool }}"
+
+        # The standard Windows setup creates a base snapshot when none exists.
+        # This case creates its base snapshot only after configuring the VM.
+        - name: "Set current test case index, name and log folder"
+          include_tasks: ../../common/set_current_testcase_facts.yml
+          vars:
+            create_test_case_folder: true
+
+        - name: "Get current VM snapshots"
+          include_tasks: ../../common/vm_get_snapshot_facts.yml
+
+        - name: "Find the original base snapshot and its backup"
+          ansible.builtin.set_fact:
+            windows_vsm_base_snapshots: >-
+              {{ vm_snapshot_facts.guest_snapshots.snapshots | default([]) |
+                 selectattr('name', 'equalto', base_snapshot_name) | list }}
+            windows_vsm_backup_snapshots: >-
+              {{ vm_snapshot_facts.guest_snapshots.snapshots | default([]) |
+                 selectattr('name', 'equalto', windows_vsm_backup_snapshot_name) | list }}
+
+        - name: "Check snapshot names before changing the VM"
+          ansible.builtin.assert:
+            that:
+              - windows_vsm_base_snapshots | length <= 1
+              - windows_vsm_base_snapshots | length == 0 or windows_vsm_backup_snapshots | length == 0
+            fail_msg: >-
+              Cannot preserve '{{ base_snapshot_name }}' as '{{ windows_vsm_backup_snapshot_name }}':
+              the base snapshot name is duplicated or the backup name already exists.
+              Existing snapshots have not been changed.
+
+        - name: "Record whether the original base snapshot exists"
+          ansible.builtin.set_fact:
+            windows_vsm_original_base_exists: "{{ windows_vsm_base_snapshots | length == 1 }}"
+            base_snapshot_exists: "{{ windows_vsm_base_snapshots | length == 1 }}"
+            windows_vsm_snapshot_names_checked: true
+
+        - name: "Revert to the original base snapshot"
+          include_tasks: ../../common/vm_revert_snapshot.yml
+          vars:
+            snapshot_name: "{{ base_snapshot_name }}"
+          when: windows_vsm_original_base_exists
+
+        - name: "Get VM information after restoring the baseline"
+          include_tasks: ../../common/vm_get_vm_info.yml
+
+        - name: "Get VM power state"
+          include_tasks: ../../common/vm_get_power_state.yml
+
+        - name: "Shut down a running or suspended VM"
+          when: vm_power_state_get != 'poweredOff'
+          block:
+            - name: "Resume a suspended VM before guest shutdown"
+              include_tasks: ../../common/vm_set_power_state.yml
+              vars:
+                vm_power_state_set: 'powered-on'
+              when: vm_power_state_get == 'suspended'
+
+            - name: "Update Windows inventory before guest shutdown"
+              include_tasks: ../utils/win_update_inventory.yml
+
+            - name: "Shutdown Windows guest OS"
+              include_tasks: ../utils/shutdown_vm.yml
+
+        - name: "Wait for VM shutdown before changing its configuration"
+          include_tasks: ../../common/vm_wait_power_state.yml
+          vars:
+            expected_power_status: 'poweredOff'
+            wait_power_state_timeout: 600
+
+        - name: "Configure ULM and VSM on the powered-off VM"
+          include_tasks: configure_vsm.yml
+
+        - name: "Power on VM with the VSM configuration"
+          include_tasks: ../../common/vm_set_power_state.yml
+          vars:
+            vm_power_state_set: 'powered-on'
+
+        - name: "Wait for Windows and update its inventory"
+          include_tasks: ../utils/win_update_inventory.yml
+
+        - name: "Verify the VSM configuration after VM power on"
+          include_tasks: verify_vsm_config.yml
+
+        - name: "Preserve the original base snapshot without VSM"
+          when: windows_vsm_original_base_exists
+          block:
+            - name: "Rename the original base snapshot"
+              include_tasks: ../../common/vm_rename_snapshot.yml
+              vars:
+                current_snapshot_name: "{{ base_snapshot_name }}"
+                new_snapshot_name: "{{ windows_vsm_backup_snapshot_name }}"
+
+            - name: "Record that the base snapshot name is available"
+              ansible.builtin.set_fact:
+                base_snapshot_exists: false
+
+        - name: "Create the new base snapshot with VSM configured"
+          include_tasks: ../../common/vm_take_snapshot.yml
+          vars:
+            snapshot_name: "{{ base_snapshot_name }}"
+            snapshot_description: "ULM and VSM enabled by windows_vsm_enable"
+            vm_take_snapshot_ignore_err: false
+
+        - name: "Record the new baseline and refresh VM information in subsequent test cases"
+          ansible.builtin.set_fact:
+            base_snapshot_exists: true
+            vm_info_retrieved: false
+            guestinfo_gathered: false
+      rescue:
+        - name: "Test case failure"
+          include_tasks: ../../common/test_rescue.yml
+          vars:
+            exit_testing_when_fail: true
+            take_fail_snapshot: >-
+              {{ windows_vsm_snapshot_names_checked | default(false) and
+                 windows_vsm_take_fail_snapshot | default(false) }}
