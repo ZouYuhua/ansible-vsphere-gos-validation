@@ -6,8 +6,8 @@
 
 # The caller has already waited for the VM to be powered off.
 # Enable ULM and add VSM only when absent, preserving existing VSM entries.
-# Only disable VHV/IOMMU entries that already exist.
-- name: "Configure ULM, VSM and existing VHV and virtual IOMMU settings in the VMX file"
+# Always write disabled VBS, VHV and virtual IOMMU settings, adding missing keys.
+- name: "Configure ULM, VSM, VBS, VHV and virtual IOMMU settings in the VMX file"
   ansible.builtin.raw: |
     set -e
     windows_vsm_vmx_path={{ vm_vmx_path | quote }}
@@ -18,15 +18,17 @@
       {
         key = tolower($1)
         gsub(/[[:space:]]/, "", key)
-        if (key == "monitor.ulm") next
+        if (key == "monitor.ulm" || key == "windows.vbs.enabled" ||
+            key == "vhv.enable" || key == "vvtd.enable") next
         if (key == "vsm.enable" && NF > 1) vsm_present = 1
-        if (key == "vhv.enable") print "vhv.enable = \"FALSE\""
-        else if (key == "vvtd.enable") print "vvtd.enable = \"FALSE\""
-        else print
+        print
       }
       END {
         if (!vsm_present) print "vsm.enable = \"TRUE\""
         print "monitor.ulm = \"TRUE\""
+        print "windows.vbs.enabled = \"FALSE\""
+        print "vhv.enable = \"FALSE\""
+        print "vvtd.enable = \"FALSE\""
       }
     ' "$windows_vsm_vmx_path" > "$windows_vsm_vmx_tmp"
     mv "$windows_vsm_vmx_tmp" "$windows_vsm_vmx_path"
