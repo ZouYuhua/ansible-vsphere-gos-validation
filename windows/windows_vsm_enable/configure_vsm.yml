@@ -1,23 +1,7 @@
 # Copyright 2026 VMware, Inc.
 # SPDX-License-Identifier: BSD-2-Clause
 ---
-# Inspect only these key names, without logging the complete VMX contents.
-- name: "Find existing nested virtualization and virtual IOMMU settings in the VMX file"
-  ansible.builtin.raw: >-
-    awk -F= '{ key = tolower($1); gsub(/[[:space:]]/, "", key);
-    if (key == "vhv.enable" || key == "vvtd.enable") print key }'
-    {{ vm_vmx_path | quote }}
-  delegate_to: "{{ esxi_hostname }}"
-  register: windows_vsm_existing_vmx_keys
-  changed_when: false
-
-- name: "Record which VMX settings must be disabled"
-  ansible.builtin.set_fact:
-    windows_vsm_vhv_present: "{{ 'vhv.enable' in windows_vsm_existing_vmx_keys.stdout_lines }}"
-    windows_vsm_vvtd_present: "{{ 'vvtd.enable' in windows_vsm_existing_vmx_keys.stdout_lines }}"
-
-# VHV and virtual IOMMU have dedicated API fields; extraConfig may ignore them.
-- name: "Enable ULM and VSM and disable existing VHV and virtual IOMMU settings"
+- name: "Enable ULM and VSM"
   community.vmware.vmware_guest:
     hostname: "{{ vsphere_host_name }}"
     username: "{{ vsphere_host_user }}"
@@ -26,15 +10,29 @@
     datacenter: "{{ vsphere_host_datacenter }}"
     folder: "{{ vm_folder }}"
     name: "{{ vm_name }}"
-    hardware:
-      nested_virt: "{{ false if windows_vsm_vhv_present else omit }}"
-      iommu: "{{ false if windows_vsm_vvtd_present else omit }}"
     advanced_settings:
       - key: "monitor.ulm"
         value: "TRUE"
       - key: "vsm.enable"
         value: "TRUE"
   register: windows_vsm_reconfigure_result
+
+- name: "Get the host-local VM ID for reloading its configuration"
+  include_tasks: ../../common/vm_get_id.yml
+
+# The caller has already waited for the VM to be powered off.
+# Replace existing entries only; absent keys are not added.
+- name: "Disable existing VHV and virtual IOMMU settings directly in the VMX file"
+  ansible.builtin.raw: >-
+    sed -i
+    -e 's/^[[:space:]]*[vV][hH][vV][.][eE][nN][aA][bB][lL][eE][[:space:]]*=.*/vhv.enable = "FALSE"/'
+    -e 's/^[[:space:]]*[vV][vV][tT][dD][.][eE][nN][aA][bB][lL][eE][[:space:]]*=.*/vvtd.enable = "FALSE"/'
+    {{ vm_vmx_path | quote }}
+  delegate_to: "{{ esxi_hostname }}"
+
+- name: "Reload the VM configuration after editing the VMX file"
+  ansible.builtin.raw: "vim-cmd vmsvc/reload {{ vm_id | quote }}"
+  delegate_to: "{{ esxi_hostname }}"
 
 - name: "Verify the VSM configuration before VM power on"
   include_tasks: verify_vsm_config.yml
