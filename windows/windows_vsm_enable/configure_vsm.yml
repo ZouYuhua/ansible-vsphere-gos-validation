@@ -1,33 +1,35 @@
 # Copyright 2026 VMware, Inc.
 # SPDX-License-Identifier: BSD-2-Clause
 ---
-- name: "Enable ULM and VSM"
-  community.vmware.vmware_guest:
-    hostname: "{{ vsphere_host_name }}"
-    username: "{{ vsphere_host_user }}"
-    password: "{{ vsphere_host_user_password }}"
-    validate_certs: "{{ validate_certs | default(false) }}"
-    datacenter: "{{ vsphere_host_datacenter }}"
-    folder: "{{ vm_folder }}"
-    name: "{{ vm_name }}"
-    advanced_settings:
-      - key: "monitor.ulm"
-        value: "TRUE"
-      - key: "vsm.enable"
-        value: "TRUE"
-  register: windows_vsm_reconfigure_result
-
 - name: "Get the host-local VM ID for reloading its configuration"
   include_tasks: ../../common/vm_get_id.yml
 
 # The caller has already waited for the VM to be powered off.
-# Replace existing entries only; absent keys are not added.
-- name: "Disable existing VHV and virtual IOMMU settings directly in the VMX file"
-  ansible.builtin.raw: >-
-    sed -i
-    -e 's/^[[:space:]]*[vV][hH][vV][.][eE][nN][aA][bB][lL][eE][[:space:]]*=.*/vhv.enable = "FALSE"/'
-    -e 's/^[[:space:]]*[vV][vV][tT][dD][.][eE][nN][aA][bB][lL][eE][[:space:]]*=.*/vvtd.enable = "FALSE"/'
-    {{ vm_vmx_path | quote }}
+# Enable ULM and add VSM only when absent, preserving existing VSM entries.
+# Only disable VHV/IOMMU entries that already exist.
+- name: "Configure ULM, VSM and existing VHV and virtual IOMMU settings in the VMX file"
+  ansible.builtin.raw: |
+    set -e
+    windows_vsm_vmx_path={{ vm_vmx_path | quote }}
+    windows_vsm_vmx_tmp=$(mktemp "${windows_vsm_vmx_path}.XXXXXX")
+    trap 'rm -f "$windows_vsm_vmx_tmp"' EXIT
+    cp -p "$windows_vsm_vmx_path" "$windows_vsm_vmx_tmp"
+    awk -F= '
+      {
+        key = tolower($1)
+        gsub(/[[:space:]]/, "", key)
+        if (key == "monitor.ulm") next
+        if (key == "vsm.enable" && NF > 1) vsm_present = 1
+        if (key == "vhv.enable") print "vhv.enable = \"FALSE\""
+        else if (key == "vvtd.enable") print "vvtd.enable = \"FALSE\""
+        else print
+      }
+      END {
+        if (!vsm_present) print "vsm.enable = \"TRUE\""
+        print "monitor.ulm = \"TRUE\""
+      }
+    ' "$windows_vsm_vmx_path" > "$windows_vsm_vmx_tmp"
+    mv "$windows_vsm_vmx_tmp" "$windows_vsm_vmx_path"
   delegate_to: "{{ esxi_hostname }}"
 
 - name: "Reload the VM configuration after editing the VMX file"
