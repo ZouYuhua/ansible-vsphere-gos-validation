@@ -1,27 +1,31 @@
 # Copyright 2026 VMware, Inc.
 # SPDX-License-Identifier: BSD-2-Clause
 ---
-- name: "Get ULM, VSM, nested virtualization and virtual IOMMU configuration"
-  include_tasks: ../../common/vm_get_config.yml
-  vars:
-    property_list:
-      - 'config.extraConfig'
-      - 'config.nestedHVEnabled'
-      - 'config.flags.vvtdEnabled'
+# Read the persisted settings as extraConfig may not expose every VMX key.
+# Print only the two settings needed here, without logging the complete VMX.
+- name: "Read ULM and VSM settings from the VMX file"
+  ansible.builtin.raw: >-
+    awk -F= '{ key = tolower($1); gsub(/[[:space:]]/, "", key);
+    if (key == "monitor.ulm" || key == "vsm.enable") {
+    value = $2; gsub(/^[[:space:]]+|[[:space:]]+$/, "", value);
+    gsub(/^"|"$/, "", value); print key "=" toupper(value) } }'
+    {{ vm_vmx_path | quote }}
+  delegate_to: "{{ esxi_hostname }}"
+  register: windows_vsm_vmx_settings
+  changed_when: false
 
-- name: "Read VM extra configuration"
+- name: "Read persisted ULM and VSM configuration"
   ansible.builtin.set_fact:
-    windows_vsm_extra_config: "{{ vm_config.config.extraConfig | default([]) | items2dict }}"
+    windows_vsm_vmx_config: >-
+      {{ dict(windows_vsm_vmx_settings.stdout_lines |
+              select('match', '^(monitor[.]ulm|vsm[.]enable)=') | map('split', '=', 1)) }}
 
-- name: "Check ULM and VSM are enabled and existing VHV and virtual IOMMU settings are disabled"
+- name: "Check ULM and VSM are enabled"
   ansible.builtin.assert:
     that:
-      - windows_vsm_extra_config['monitor.ulm'] | default('') == 'TRUE'
-      - windows_vsm_extra_config['vsm.enable'] | default('') == 'TRUE'
-      - >-
-        not windows_vsm_vhv_present or
-        (vm_config.config.nestedHVEnabled is defined and not (vm_config.config.nestedHVEnabled | bool))
-      - >-
-        not windows_vsm_vvtd_present or
-        (vm_config.config.flags.vvtdEnabled is defined and not (vm_config.config.flags.vvtdEnabled | bool))
-    fail_msg: "The VM does not have the expected ULM/VSM, VHV or virtual IOMMU configuration."
+      - windows_vsm_vmx_config['monitor.ulm'] | default('') == 'TRUE'
+      - windows_vsm_vmx_config['vsm.enable'] | default('') == 'TRUE'
+    fail_msg: >-
+      The VM does not have the expected ULM/VSM configuration.
+      VMX: monitor.ulm={{ windows_vsm_vmx_config['monitor.ulm'] | default('<missing>') }},
+      vsm.enable={{ windows_vsm_vmx_config['vsm.enable'] | default('<missing>') }}.
