@@ -14,6 +14,15 @@
 # 6. enable virtualization-based protection of Code Integrity policies with Require UEFI Memory Attributes Table
 #
 # reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v "HVCIMATRequired" /t REG_DWORD /d 1 /f not working
+# Windows Server 2016 requires the Hyper-V role for VBS (Broadcom KB 386888).
+# Reuse the restart below after installing the role and configuring VBS.
+- name: "Install the Hyper-V role required for VBS on Windows Server 2016"
+  ansible.windows.win_feature:
+    name: Hyper-V
+    state: present
+  delegate_to: "{{ vm_guest_ip }}"
+  when: guest_os_ansible_distribution is search('Windows Server 2016')
+
 - name: "Enable VBS and HVCI in guest OS"
   include_tasks: win_execute_cmd.yml
   vars:
