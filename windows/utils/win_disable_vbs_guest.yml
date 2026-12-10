@@ -1,20 +1,22 @@
 # Copyright 2022-2026 VMware, Inc.
 # SPDX-License-Identifier: BSD-2-Clause
 ---
-# Disable virtualization-based protection of code integrity in guest OS
+# Disable VBS, HVCI and Credential Guard in guest OS
 # Refer to this page: https://docs.microsoft.com/en-us/windows/security/
 # threat-protection/device-guard/enable-virtualization-based-protection-of-code-integrity
 #
-- name: "Disable VBS and HVCI in guest OS"
+- name: "Disable VBS, HVCI and Credential Guard in guest OS"
   include_tasks: win_execute_cmd.yml
   vars:
     win_powershell_cmd: >-
       reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard" /v "EnableVirtualizationBasedSecurity" /t REG_DWORD /d 0 /f;
+      reg add "HKLM\SYSTEM\CurrentControlSet\Control\Lsa" /v "LsaCfgFlags" /t REG_DWORD /d 0 /f;
       reg add "HKLM\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity" /v "Enabled" /t REG_DWORD /d 0 /f;
       reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" /v "EnableVirtualizationBasedSecurity" /t REG_DWORD /d 0 /f;
-      reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" /v "HypervisorEnforcedCodeIntegrity" /t REG_DWORD /d 0 /f
+      reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" /v "HypervisorEnforcedCodeIntegrity" /t REG_DWORD /d 0 /f;
+      reg add "HKLM\SOFTWARE\Policies\Microsoft\Windows\DeviceGuard" /v "LsaCfgFlags" /t REG_DWORD /d 0 /f
 
-- name: "Restart guest OS after disabling VBS and HVCI"
+- name: "Restart guest OS after disabling VBS, HVCI and Credential Guard"
   include_tasks: win_shutdown_restart.yml
   vars:
     set_win_power_state: "restart"

@@ -1,47 +1,44 @@
 # Copyright 2022-2026 VMware, Inc.
 # SPDX-License-Identifier: BSD-2-Clause
 ---
-- name: "Initialize the VBS status of VM and VBS status in guest OS"
-  ansible.builtin.set_fact:
-    vm_vbs_enabled_before: false
-    guest_vbs_enabled_before: false
+- name: "Shutdown guest OS before enabling Secure Boot"
+  include_tasks: ../utils/win_shutdown_restart.yml
+  vars:
+    set_win_power_state: "shutdown"
 
-- name: "Get VM VBS status before enable"
-  include_tasks: ../../common/vm_get_vbs_status.yml
-- name: "Set fact of VM VBS current status before enable"
-  ansible.builtin.set_fact:
-    vm_vbs_enabled_before: "{{ vm_vbs_enabled }}"
+- name: "Enable Secure Boot on VM"
+  include_tasks: ../../common/vm_set_boot_options.yml
+  vars:
+    secure_boot_enabled_set: true
 
-- name: "VM VBS is not enabled"
-  block:
-    - name: "Shutdown guest OS before enabling VBS on VM"
-      include_tasks: ../utils/win_shutdown_restart.yml
-      vars:
-        set_win_power_state: "shutdown"
-    - name: "Enable VBS on VM"
-      include_tasks: ../utils/win_enable_vbs_vm.yml
-      vars:
-        win_enable_vbs: true
-    - name: "Power on VM"
-      include_tasks: ../../common/vm_set_power_state.yml
-      vars:
-        vm_power_state_set: "powered-on"
-    - name: "Update in-memory inventory after VM power on"
-      include_tasks: ../utils/win_update_inventory.yml
-    - name: "Get VM VBS status"
-      include_tasks: ../../common/vm_get_vbs_status.yml
-    - name: "Check VM VBS status after enable"
-      ansible.builtin.assert:
-        that:
-          - vm_vbs_enabled
-        fail_msg: "VM VBS status is '{{ vm_vbs_enabled }}', not enabled after enabling it."
-  when: not vm_vbs_enabled_before
+- name: "Power on VM after enabling Secure Boot"
+  include_tasks: ../../common/vm_set_power_state.yml
+  vars:
+    vm_power_state_set: "powered-on"
+
+- name: "Update in-memory inventory after VM power on"
+  include_tasks: ../utils/win_update_inventory.yml
+
+- name: "Get Secure Boot status in guest OS"
+  include_tasks: ../utils/win_execute_cmd.yml
+  vars:
+    win_powershell_cmd: "Confirm-SecureBootUEFI"
+
+- name: "Check Secure Boot is enabled in guest OS"
+  ansible.builtin.assert:
+    that:
+      - not win_powershell_cmd_output.failed
+      - win_powershell_cmd_output.stdout | trim == 'True'
+    fail_msg: "Secure Boot is not enabled in guest OS: {{ win_powershell_cmd_output }}"
 
 - name: "Get Device Guard available security properties in guest OS"
   include_tasks: ../utils/win_get_dg_security_properties.yml
 
 - name: "Enable VBS and security services in guest OS"
   include_tasks: ../utils/win_enable_vbs_guest.yml
+  vars:
+    win_vbs_require_platform_security_features: 1
+    win_vbs_uefi_lock: false
 
 - name: "Get VBS status and running security services"
   include_tasks: ../utils/win_get_vbs_guest.yml
