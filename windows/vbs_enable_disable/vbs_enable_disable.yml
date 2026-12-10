@@ -76,6 +76,15 @@
             - esxi_cpu_vendor == "amd"
             - guest_os_build_num | int == 17763
             - win_os_version_build is version('10.0.17763.1852', '<')
+        - name: "Enable SSH access before testing VBS"
+          ansible.windows.win_shell: "{{ item }}"
+          loop:
+            - "Set-Service sshd -StartupType Automatic"
+            - "Start-Service sshd"
+            - "Enable-NetFirewallRule -Name OpenSSH-Server-In-TCP"
+          delegate_to: "{{ vm_guest_ip }}"
+          ignore_errors: true
+          ignore_unreachable: true
 
         - name: "VBS enable test"
           include_tasks: vbs_enable_test.yml
