@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 ---
 # This test case is testing Virtualization Based Security (VBS)
-# enable/disable on VM and in guest OS.
+# enable/disable in guest OS using the existing VM virtualization configuration.
+# Only Secure Boot is enabled on the VM before testing.
 #
 - name: vbs_enable_disable
   hosts: localhost
