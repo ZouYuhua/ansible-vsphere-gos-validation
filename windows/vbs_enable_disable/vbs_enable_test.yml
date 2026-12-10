@@ -31,9 +31,6 @@
       - win_powershell_cmd_output.stdout | trim == 'True'
     fail_msg: "Secure Boot is not enabled in guest OS: {{ win_powershell_cmd_output }}"
 
-- name: "Get Device Guard available security properties in guest OS"
-  include_tasks: ../utils/win_get_dg_security_properties.yml
-
 - name: "Enable VBS and security services in guest OS"
   include_tasks: ../utils/win_enable_vbs_guest.yml
   vars:
@@ -42,6 +39,9 @@
 
 - name: "Get VBS status and running security services"
   include_tasks: ../utils/win_get_vbs_guest.yml
+
+- name: "Get Device Guard available security properties after enabling VBS and restarting guest OS"
+  include_tasks: ../utils/win_get_dg_security_properties.yml
 
 # AvailableSecurityProperties:
 # 0. 	If present, no relevant properties exist on the device.
@@ -79,14 +79,25 @@
     - esxi_build | int < 21424296
     - expected_security_properties | difference(win_dg_security_properties) == [5]
 
+# Native VSM may omit property 1 even when VBS, Credential Guard and HVCI are running.
+# Allow only that missing property when all three are confirmed running.
 - name: "Check available security properties got in guest OS"
   ansible.builtin.assert:
     that:
-      - win_dg_security_properties | sort == expected_security_properties
+      - >-
+        (win_dg_security_properties | sort == expected_security_properties) or
+        (
+          win_dg_security_properties | sort == expected_security_properties | difference([1]) | sort and
+          win_vbs_status_guest | int == 2 and
+          '1' in win_vbs_running_service and
+          '2' in win_vbs_running_service
+        )
     fail_msg: >-
       Available security properties list got in guest OS: {{ win_dg_security_properties }}, 
       '{{ expected_security_properties | difference(win_dg_security_properties) }}' is missed compared with 
       expected list '{{ expected_security_properties }}'.
+      VBS status after guest OS restart: {{ win_vbs_status_guest }};
+      SecurityServicesRunning: {{ win_vbs_running_service }}.
   when: >
     (esxi_version is version('7.0.3', '>') or esxi_version is version('7.0.3', '<')) or
     (esxi_version is version('7.0.3', '==') and esxi_build | int >= 21424296)
