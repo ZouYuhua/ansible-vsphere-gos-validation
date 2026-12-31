@@ -23,7 +23,7 @@
     get_method: >-
       {%- if esxi_version is match('7.0.*') -%}xml
       {%- elif esxi_latest_hardware_version | int < esxi_hardware_version | int -%}xml
-      {%- else -%}api
+      {%- else -%}xml
       {%- endif -%}
 
 - name: "Get ESXi server supported guest IDs via the API"
