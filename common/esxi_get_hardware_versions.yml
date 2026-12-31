@@ -9,9 +9,9 @@
 
 - name: "Initialized ESXi server supported hardware version list and default hardware version"
   ansible.builtin.set_fact:
-    esxi_hardware_versions: []
-    esxi_default_hardware_version: ""
-    esxi_latest_hardware_version: ""
+    esxi_hardware_versions: [20, 21, 22, 23]
+    esxi_default_hardware_version: "23"
+    esxi_latest_hardware_version: "23"
 
 - name: "Get ESXi server supported hardware versions"
   community.vmware.vmware_vm_config_option:
@@ -23,6 +23,7 @@
     esxi_hostname: "{{ esxi_hostname }}"
     get_hardware_versions: true
   register: get_hardware_versions_result
+  ignore_errors: true
 
 - name: "Set facts of ESXi server supported hardware versions"
   when:

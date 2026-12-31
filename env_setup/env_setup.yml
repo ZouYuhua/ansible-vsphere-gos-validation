@@ -56,8 +56,8 @@
     - name: "Get ESXi server model info"
       include_tasks: ../common/esxi_get_model.yml
 
-    #- name: "Get ESXi hardware versions"
-    #  include_tasks: ../common/esxi_get_hardware_versions.yml
+    - name: "Get ESXi hardware versions"
+      include_tasks: ../common/esxi_get_hardware_versions.yml
 
     # Refer to https://knowledge.broadcom.com/external/article?articleId=313271
     - name: "Set ESXi server default shell on {{ esxi_version }}"
